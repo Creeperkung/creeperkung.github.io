@@ -3243,8 +3243,8 @@
        "elite": "<进入休整期时>获得1个幽灵鲨、安哲拉、深巡或斯卡蒂"
       },
       "en": {
-       "base": "<When entering Rest Phase> If there are 3 Operators in the same row, obtain 1 Specter, Angelina, Underflow, or Skadi",
-       "elite": "<When entering Rest Phase> Obtain 1 Specter, Angelina, Underflow, or Skadi"
+       "base": "<When entering Rest Phase> If there are 3 Operators in the same row, obtain 1 Specter, Andreana, Underflow, or Skadi",
+       "elite": "<When entering Rest Phase> Obtain 1 Specter, Andreana, Underflow, or Skadi"
       },
       "tl": "fan"
      },
@@ -3773,7 +3773,7 @@
      "profession": "SUPPORT",
      "names": {
       "zh": "冻河",
-      "en": "Tocka"
+      "en": "Toska"
      },
      "prototype": {
       "id": "char_511_asnipe",
@@ -3944,7 +3944,7 @@
      "profession": "WARRIOR",
      "names": {
       "zh": "克莱门莎",
-      "en": "Clemensa"
+      "en": "Clementia"
      },
      "prototype": {
       "id": "char_617_sharp2",
@@ -4483,7 +4483,7 @@
       },
       "en": {
        "base": "<When obtained> Gain 1 'Damazti Isomorph'",
-       "elite": "<When obtained> Gain 2 'Damazti Isomorph'"
+       "elite": "<When obtained> Gain 2 'Damazti Isomorphs'"
       },
       "tl": "fan"
      },
