@@ -33,6 +33,7 @@ import sharp from "sharp";
 
 const MIRROR = "https://raw.githubusercontent.com/ArknightsAssets/ArknightsGamedata";
 const CN_REGULATION = "b1031d1035e8df3042f601e33d5c1dfab8345d59"; // 2026-11-08, 规程 opened
+const CN_REGULATION_V311 = "b9521921316b3796a4c5a3ea62a41dcb91967b37"; // 2026-12-02, 规程 序列Ⅰ adjustment 1.0.1 (V3_1_1)
 const CN_ALLIANCE = "30b826bb86dfae590ab63c23c6878f687c1d8545"; // 2026-04-01, during act2autochess
 const GLOBAL = "409bce70516f2420af61b1fc5680da60e448ab99"; // EN/JP 2026-10-28, during 盟约 there
 // Character and enemy names (avatars, official EN/JP operator names): the newest pins.
@@ -41,7 +42,11 @@ const NAME_PINS = { zh: [CN_REGULATION, "cn"], en: [GLOBAL, "en"], ja: [GLOBAL, 
 //   pins: server → [mirror commit, folder] from while the season was in activity_table. A server
 //     without a pin hasn't had the season.
 //   pages: PRTS season records, oldest first; the last one gives the operator pool. `en` is the
-//     Terra Wiki page with the same tables in official EN, for seasons that ran on EN.
+//     Terra Wiki page with the same tables in official EN, for seasons that ran on EN. PRTS edits
+//     one record page in place through a season's balance patches, so a patch gets its own entry:
+//     `cacheAs` stores it under its own key in data/stronghold-prts.json, and `frozen: true` keeps
+//     an older entry on its cached copy (never re-fetched).
+//   version: a versionInfoDict id (a patch within the season); its start date is the run's start.
 //   names: display names the game data doesn't give; endOverride: the real end when the client says 2099.
 const SEASONS = [
   {
@@ -60,9 +65,22 @@ const SEASONS = [
     zh: "规程",
     names: { en: "Regulation" }, // the CN event's own subtitle: STRONGHOLD PROTOCOL: REGULATION
     pins: { zh: [CN_REGULATION, "cn"] },
-    pages: [{ prts: "卫戍协议·规程/PRTS盟约记录" }],
+    // Sequence I as it opened (V3_1), from the record cached on 2026-11-10: PRTS now shows 1.0.1
+    pages: [{ prts: "卫戍协议·规程/PRTS盟约记录", frozen: true }],
     endOverride: { zh: "2027-11-07T03:59:59+08:00" }, // PRTS; the client says 2099
     // PRTS file of the season's launch banner → public/stronghold/banner-<id>.webp
+    banner: "活动预告 感谢庆典2026 33.JPG",
+  },
+  {
+    // 2026-12-02 balance adjustment 1.0.1 (client V3_1_1): 3 operators in, 2 rotated out,
+    // alliance / trait / strategy changes
+    id: "regulation-v1-0-1",
+    zh: "规程",
+    version: "V3_1_1",
+    names: { en: "Regulation — Sequence I, v1.0.1", zh: "规程【序列Ⅰ】调整1.0.1" },
+    pins: { zh: [CN_REGULATION_V311, "cn"] },
+    pages: [{ prts: "卫戍协议·规程/PRTS盟约记录", cacheAs: "卫戍协议·规程/PRTS盟约记录 (V3_1_1)" }],
+    endOverride: { zh: "2027-11-07T03:59:59+08:00" },
     banner: "活动预告 感谢庆典2026 33.JPG",
   },
 ];
@@ -240,7 +258,7 @@ const wikiCommon = (t) =>
     .replace(/<!--.*?-->/gs, "")
     .replace(/[ \t]+\n/g, "\n");
 /** PRTS wikitext → plain text: {{color|#x|t}} → t, {{术语|id|t}} → t, {{修正|t|…}} → t, [[a|b]] → b, <br> → newline. */
-const PRTS_TEMPLATES = { color: 2, 发光: 2, 术语: 2, 修正: 1, 变动数值: 1, 异常效果: 1 };
+const PRTS_TEMPLATES = { color: 2, 发光: 2, 术语: 2, 修正: 1, 修正lite: 1, 变动数值: 1, 异常效果: 1, 特殊机制: 1, popup: 0 };
 const wikiPlain = (s) => (s ? clean(wikiCommon(unwrap(s, PRTS_TEMPLATES))) : null);
 /** Terra Wiki wikitext → plain text: {{Color|t|…}} → t, {{E|name}} → name. */
 const enPlain = (s) => (s ? clean(wikiCommon(unwrap(s, { Color: 1, E: 1, I: 1 })).replace(/ {2,}/g, " ")) : null);
@@ -254,8 +272,9 @@ const OP_TEMPLATES = ["卫戍协议/参战干员", "/参战干员"];
 function parsePrts(title, w) {
   const start = w.indexOf("==干员数据库==");
   if (start < 0) throw new Error(`${title}: no 干员数据库 section; the page layout changed`);
-  const end = w.indexOf("\n==", start + 2);
-  const section = w.slice(start, end > 0 ? end : undefined);
+  // up to the next level-2 heading (the tiers are "===Ⅰ阶干员===" subsections since Nov 2026)
+  const end = w.slice(start + 2).search(/\n==[^=]/);
+  const section = w.slice(start, end >= 0 ? start + 2 + end : undefined);
   // tier headings "{{color|#…|Ⅲ}}阶干员" mark where each tier starts
   const heads = [...section.matchAll(/\|([ⅠⅡⅢⅣⅤⅥ])\}\}阶干员/g)].map((m) => ({ at: m.index, tier: TIERS.indexOf(m[1]) + 1 }));
   const operators = OP_TEMPLATES.flatMap((t) => templateCalls(section, t))
@@ -330,26 +349,46 @@ const cache = await readFile(PAGE_CACHE, "utf8").then(JSON.parse, () => ({}));
 cache.prts ??= {};
 cache.enWiki ??= {};
 let cacheChanged = false;
-async function page(kind, title) {
-  const [api, parse, store] =
-    kind === "prts" ? [PRTS_API, (w) => parsePrts(title, w), cache.prts] : [WIKI_API, parseEnWiki, cache.enWiki];
-  const w = flag("--skip-prts") ? null : await wikitext(api, title);
-  if (w) {
-    store[title] = { fetchedAt: new Date().toISOString(), ...parse(w) };
+// PRTS split each record into subpages in Nov 2026 (<record>/干员数据库, /盟约报告, …): join them back
+const PRTS_SUBPAGES = ["干员数据库", "盟约报告", "策略报告", "装备数据库"];
+async function prtsRecord(title) {
+  const w = await wikitext(PRTS_API, title);
+  if (!w || w.includes("==干员数据库==")) return w && { w };
+  const parts = await Promise.all(PRTS_SUBPAGES.map((s) => wikitext(PRTS_API, `${title}/${s}`)));
+  // the main page keeps a few rows of its own (e.g. 盟约's 画卷 / 教鞭 items)
+  return parts.every(Boolean) ? { w: [w, ...parts].join("\n"), split: true } : null;
+}
+/** A parsed wiki page, cached under `key`; `frozen` pages always come from the cache. */
+async function page(kind, title, { key = title, frozen = false } = {}) {
+  const store = kind === "prts" ? cache.prts : cache.enWiki;
+  const got =
+    flag("--skip-prts") || frozen
+      ? null
+      : kind === "prts"
+        ? await prtsRecord(title)
+        : await wikitext(WIKI_API, title).then((w) => w && { w });
+  if (got) {
+    const data = kind === "prts" ? parsePrts(title, got.w) : parseEnWiki(got.w);
+    store[key] = { fetchedAt: new Date().toISOString(), ...(got.split ? { split: true } : {}), ...data };
     cacheChanged = true;
-  } else if (store[title]) console.log(`  ${title}: using the cached copy from ${store[title].fetchedAt.slice(0, 10)}`);
-  else throw new Error(`${title}: unreachable and not in data/stronghold-prts.json yet: rerun without --skip-prts`);
-  return store[title];
+  } else if (store[key]) {
+    if (!frozen) console.log(`  ${key}: using the cached copy from ${store[key].fetchedAt.slice(0, 10)}`);
+  } else throw new Error(`${key}: ${frozen ? "frozen" : "unreachable"} and not in data/stronghold-prts.json yet`);
+  return store[key];
 }
 for (const S of SEASONS) {
   S.pages = await Promise.all(
-    S.pages.map(async (p) => ({ ...p, data: await page("prts", p.prts), enData: p.en ? await page("en", p.en) : null })),
+    S.pages.map(async (p) => ({
+      ...p,
+      data: await page("prts", p.prts, { key: p.cacheAs ?? p.prts, frozen: p.frozen }),
+      enData: p.en ? await page("en", p.en) : null,
+    })),
   );
   S.prtsData = S.pages.at(-1).data;
 }
 if (cacheChanged) {
   // keep only the pages SEASONS still uses
-  const used = new Set(SEASONS.flatMap((S) => S.pages.flatMap((p) => [p.prts, p.en])));
+  const used = new Set(SEASONS.flatMap((S) => S.pages.flatMap((p) => [p.cacheAs ?? p.prts, p.en])));
   for (const store of [cache.prts, cache.enWiki]) for (const k of Object.keys(store)) if (!used.has(k)) delete store[k];
   await writeFile(PAGE_CACHE, JSON.stringify({ prts: cache.prts, enWiki: cache.enWiki }, null, 1) + "\n");
 }
@@ -488,6 +527,34 @@ function localize(zh, client = {}, alt = {}) {
   return out;
 }
 
+/**
+ * An item talent, line by line. "“炎国短刀”→【炎】盟约" lines are rebuilt from the item's and the
+ * alliance's names ("Yan Short Blade" → [Yan]); other lines go through tr(). JP falls back to EN.
+ */
+function talentText(l, zh, S) {
+  const name = (s) => tr(l, s)?.text ?? tr("en", s)?.text;
+  const bondName = (s) => {
+    const b = vals(S.T.zh.ac.bondInfoDict).find((x) => clean(x.name) === s);
+    const own = b && S.T[l]?.ac.bondInfoDict[b.bondId];
+    return (own && clean(own.name)) ?? name(s);
+  };
+  return zh
+    .split("\n")
+    .map((line) => {
+      const m = line.match(/^“(.+?)”(系列装备)?→【(.+?)】盟约$/);
+      if (m) {
+        const item = name(m[1]);
+        const bond = bondName(m[3]);
+        if (item && bond) return `"${item}"${m[2] ? " series" : ""} → [${bond}]`;
+      }
+      const t = name(line);
+      if (t) return t;
+      if (l === "en") untranslated.add(line);
+      return line;
+    })
+    .join("\n");
+}
+
 // ---------------------------------------------------------------------------
 // Per-season entries. Same shape as data/mechanics.json entries, so MechanicList renders them.
 
@@ -512,7 +579,10 @@ function buildSeason(S) {
         const b = S.T[l]?.act.basicInfo[id];
         if (!b) return [];
         const end = S.endOverride?.[l] ? Date.parse(S.endOverride[l]) / 1000 : b.endTime;
-        return [[l, { start: b.startTime, end }]];
+        // a patch (S.version) starts when its version does, not when the activity opened
+        const v = S.version && S.T[l].ac.versionInfoDict?.[S.version];
+        if (S.version && !v) throw new Error(`${S.id} ${l}: no versionInfoDict entry ${S.version} at the pinned commit`);
+        return [[l, { start: v?.startTime ?? b.startTime, end }]];
       }),
     ),
   }));
@@ -525,11 +595,11 @@ function buildSeason(S) {
         return b ? [[l, b.name.split(/[:：·]\s*/).pop()]] : [];
       }),
     ),
-    zh: S.zh,
+    zh: S.names?.zh ?? S.zh,
   };
   const servers = LANGS.filter((l) => runs.some((r) => r.dates[l]));
 
-  // Alliances (盟约, "bonds" in the data): faction (SEASON) and sub-faction (REGULAR), in
+  // Alliances (盟约, "bonds" in the data): Core Alliance (SEASON) and Alliance (REGULAR), in
   // bondOrder. The client keeps alliances that sit a season out (Laterano in 规程): only the
   // ones in the season's PRTS alliance report are kept. Effects come from that report.
   const report = new Map(P.alliances.map((a) => [a.name, a]));
@@ -636,6 +706,12 @@ function buildSeason(S) {
       const lv = sk.map((x) => clean(S.T[l].skills[x.skillId]?.levels[0].description));
       if (text[l]?.levels && lv.every(Boolean) && lv.length === text[l].levels.length)
         text[l].levels = text[l].levels.map((x, i) => ({ ...x, effect: lv[i] }));
+    }
+    // the item's talent (the in-game "Talent" tab): Damazti Isomorph's equipment → alliance list
+    const talent = clean(c.talents?.[0]?.candidates?.at(-1)?.description);
+    if (talent) {
+      text.zh.details = talent;
+      for (const l of ["en", "ja"]) if (text[l]) text[l].details = talentText(l, talent, S);
     }
     return [
       {
@@ -1019,10 +1095,10 @@ for (const { S, meta, bonds, bands, items, bosses, enemyTypes, operators } of bu
       kind: "buff",
       title: "Alliances",
       summary:
-        "Synergies that turn on when enough different operators of the same faction or sub-faction are deployed; the number is how many it takes. Stacks scale the effect.",
+        "Synergies that turn on when enough different operators of the same Core Alliance or Alliance are deployed; the number is how many it takes. Stacks scale the effect.",
       groups: [
-        { id: "faction", name: { en: "Faction", zh: "核心盟约" } },
-        { id: "sub", name: { en: "Sub-faction", zh: "附加盟约" } },
+        { id: "faction", name: { en: "Core Alliance", zh: "核心盟约" } },
+        { id: "sub", name: { en: "Alliance", zh: "附加盟约" } },
       ],
       entries: await withIcon(bonds),
     },
@@ -1070,7 +1146,8 @@ for (const { S, meta, bonds, bands, items, bosses, enemyTypes, operators } of bu
     }),
   );
   for (const sec of sections) for (const e of sec.entries) wordStacks(e.text);
-  const last = S.pages.at(-1).prts;
+  const lastPage = S.pages.at(-1);
+  const last = lastPage.data.split ? `${lastPage.prts}/干员数据库` : lastPage.prts;
   seasons.push({
     ...meta,
     banner,

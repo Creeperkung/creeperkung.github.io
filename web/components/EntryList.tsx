@@ -8,7 +8,7 @@ import { TierBadge, TraitBlock, chip, rowLabel, toggled } from "@/components/Ope
 import { MechanicEntry, MechanicSection, MechanicText, STAT_LABEL } from "@/lib/mechanics";
 import { Lang, pickText } from "@/lib/relics";
 
-/** "tier3" → 3; anything else (arts, faction, …) → 0 */
+/** "tier3" → 3; anything else (arts, Core Alliance, …) → 0 */
 const tierOf = (group?: string) => Number(group?.match(/^tier(\d)$/)?.[1] ?? 0);
 
 /**
@@ -31,13 +31,13 @@ function splitLines(text: string, anyName = false) {
   return { plain, blocks };
 }
 
-// name and effect text (not the description), all languages, lowercased
+// name, effect and details text (not the description), all languages, lowercased
 const searchCache = new WeakMap<MechanicEntry, string>();
 function searchText(e: MechanicEntry) {
   let s = searchCache.get(e);
   if (s === undefined) {
     s = Object.values(e.text)
-      .flatMap((t) => (t ? [t.name, t.effect, ...(t.levels ?? []).map((l) => l.effect)] : []))
+      .flatMap((t) => (t ? [t.name, t.effect, t.details, ...(t.levels ?? []).map((l) => l.effect)] : []))
       .filter(Boolean)
       .join("\n")
       .toLowerCase();
@@ -245,6 +245,7 @@ function Card({
         )}
         {skills &&
           levels.map((l, i) => <ClampedLevel key={i} label={l.label ?? `Lv ${i + 1}`} text={l.effect} lang={textLang} />)}
+        {text.details && <HiddenFlavor text={text.details} lang={textLang} label="details" plain />}
         {text.flavor &&
           (flavorNote ? (
             <p className="text-xs text-[var(--muted)]" lang={textLang}>

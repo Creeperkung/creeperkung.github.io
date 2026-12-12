@@ -426,7 +426,19 @@ function Flavor({ text, lang }: { text: string; lang?: string }) {
 }
 
 /** Lore kept out of the way until asked for: a button that reveals it, and hides it again. */
-export function HiddenFlavor({ text, lang }: { text: string; lang?: string }) {
+export function HiddenFlavor({
+  text,
+  lang,
+  label = "description",
+  plain,
+}: {
+  text: string;
+  lang?: string;
+  /** what the button calls it: "▸ Show <label>" */
+  label?: string;
+  /** reference text (not lore): upright and readable instead of muted italics */
+  plain?: boolean;
+}) {
   const [open, setOpen] = useState(false);
   return (
     <div className="flex flex-col gap-1.5">
@@ -436,9 +448,16 @@ export function HiddenFlavor({ text, lang }: { text: string; lang?: string }) {
         aria-expanded={open}
         className="self-start font-mono text-xs uppercase tracking-wider text-[var(--muted)] hover:text-[var(--series-1)]"
       >
-        {open ? "▾ Hide description" : "▸ Show description"}
+        {open ? `▾ Hide ${label}` : `▸ Show ${label}`}
       </button>
-      {open && <Flavor text={text} lang={lang} />}
+      {open &&
+        (plain ? (
+          <p className="whitespace-pre-line text-[13px] leading-[1.6] text-[var(--ink-2)]" lang={lang}>
+            {text}
+          </p>
+        ) : (
+          <Flavor text={text} lang={lang} />
+        ))}
     </div>
   );
 }
