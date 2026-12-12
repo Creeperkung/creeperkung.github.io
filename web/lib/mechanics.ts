@@ -10,6 +10,8 @@ export interface MechanicText {
   flavor: string | null;
   /** escalating stages, e.g. Early / Middle / Late */
   levels?: { label: string | null; effect: string | null }[];
+  /** Stronghold items: extra reference text shown behind a toggle (Damazti Isomorph's equipment → alliance list) */
+  details?: string | null;
 }
 
 export interface MechanicEntry {

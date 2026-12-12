@@ -71,7 +71,7 @@ export const toggled = <T,>(set: Set<T>, x: T) => {
 
 /**
  * A season's operator pool, grouped by tier, with search (?q=), tier chips, alliance chips
- * (?alliance=, Faction and Sub-faction rows) and a class filter. Within one chip row any picked
+ * (?alliance=, Core Alliance and Alliance rows) and a class filter. Within one chip row any picked
  * value matches; across rows all must match. Needs <Suspense> (useSearchParams).
  */
 export function OperatorList({
@@ -81,7 +81,7 @@ export function OperatorList({
   source,
 }: {
   operators: StrongholdOperator[];
-  /** the season's "alliances" section: names, and the faction / sub-faction groups */
+  /** the season's "alliances" section: names, and the Core Alliance / Alliance groups */
   alliances?: MechanicSection;
   lang: Lang;
   /** PRTS page the pool came from */
@@ -108,7 +108,7 @@ export function OperatorList({
     const a = entries.find((e) => e.id === id);
     return a ? (a.text[lang] ?? a.text.en).name : id;
   };
-  // chip rows, one per alliance group (Faction, Sub-faction). Alliances no operator lists
+  // chip rows, one per alliance group (Core Alliance, Alliance). Alliances no operator lists
   // (Elite counts every Elite copy) would filter to nothing, so they get no chip.
   const rows = useMemo(() => {
     const used = new Set(operators.flatMap((o) => o.alliances));
